@@ -10,12 +10,19 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 
 # Non-root user (UID 10001) that owns /data
+# Apply Debian security updates published after the base image was built
+RUN apt-get update && apt-get upgrade -y && rm -rf /var/lib/apt/lists/*
+
 RUN groupadd --gid 10001 app \
  && useradd --uid 10001 --gid app --no-create-home --shell /usr/sbin/nologin app \
  && mkdir -p /data && chown app:app /data
 
 COPY requirements.txt .
-RUN pip install --upgrade pip && pip install -r requirements.txt
+# Install the app's packages, then remove pip and setuptools: they are not needed
+# at runtime and the scan showed known CVEs in their bundled code.
+RUN pip install -r requirements.txt \
+ && pip uninstall -y setuptools \
+ && python -m pip uninstall -y pip
 
 COPY app.py .
 

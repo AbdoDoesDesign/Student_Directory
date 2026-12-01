@@ -1,19 +1,20 @@
 # CS353 Lab 10 – Student Directory: Mini-Project Report
 
-**Student:** AbdoDoesDesign · **Date:** 1 December 2026
-**Repository:** https://github.com/AbdoDoesDesign/Student_Directory
+**Student:** AbdoDoesDesign · **Date:** 1 December 2026\
+**Repository:** https://github.com/AbdoDoesDesign/Student_Directory\
 **Image:** `ghcr.io/abdodoesdesign/student_directory:latest`
 
 ## 1. Architecture
 
 ```
-Browser ──> Service student-directory (NodePort 30080 -> 5000)
-              └─> Deployment (1 replica, strategy Recreate) -> Pod: gunicorn + Flask, UID 10001
-                    ├─ ConfigMap student-directory-config : APP_TITLE, DB_PATH
-                    ├─ Secret    student-directory-secret : APP_SECRET_KEY (dummy value)
-                    └─ PVC student-directory-pvc -> PV student-directory-pv (hostPath, 1Gi, RWO) at /data
+Browser ──> Service (NodePort 30080 -> 5000)
+             └─> Deployment (1 replica, Recreate) -> Pod: gunicorn + Flask, UID 10001
+                   ├─ ConfigMap : APP_TITLE, DB_PATH
+                   ├─ Secret    : APP_SECRET_KEY (dummy value)
+                   └─ PVC -> PV (hostPath, 1Gi, RWO) mounted at /data
 
-Code -> GitHub -> GitHub Actions (test -> build_and_push -> container_scan) -> ghcr.io -> Kubernetes
+Code -> GitHub -> GitHub Actions (test, build_and_push, container_scan)
+     -> ghcr.io -> Kubernetes
 ```
 
 The app reads its title from `APP_TITLE`, stores the database at `DB_PATH=/data/students.db`, and

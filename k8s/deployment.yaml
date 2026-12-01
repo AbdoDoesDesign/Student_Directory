@@ -17,7 +17,7 @@ spec:
         app: student-directory
     spec:
       imagePullSecrets:
-        - name: gitlab-registry   # created with kubectl (see README), never committed
+        - name: registry-credentials   # created with kubectl (see README), never committed
       automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
@@ -45,8 +45,8 @@ spec:
               mountPath: /data
       containers:
         - name: student-directory
-          # Replace with your project path: registry.gitlab.com/<group>/<project>:latest
-          image: registry.gitlab.com/YOUR_GROUP/student-directory:latest
+          # Built and pushed by .github/workflows/ci.yml
+          image: ghcr.io/abdodoesdesign/student_directory:latest
           imagePullPolicy: Always
           ports:
             - containerPort: 5000

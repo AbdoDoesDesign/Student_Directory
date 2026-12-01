@@ -1,0 +1,68 @@
+# GitHub Actions version of the pipeline: test -> build/push -> scan.
+# The image goes to GitHub Container Registry (ghcr.io). Login uses the
+# automatic GITHUB_TOKEN secret, so no credential is stored in the repository.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  IMAGE: ghcr.io/abdodoesdesign/student_directory   # ghcr.io paths must be lowercase
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements-dev.txt
+      - run: pytest -v
+
+  build_and_push:
+    needs: test
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Log in to ghcr.io
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+      - name: Build image
+        run: |
+          docker build \
+            --label org.opencontainers.image.source=https://github.com/${{ github.repository }} \
+            -t "$IMAGE:${GITHUB_SHA::7}" -t "$IMAGE:latest" .
+      - name: Push image
+        run: |
+          docker push "$IMAGE:${GITHUB_SHA::7}"
+          docker push "$IMAGE:latest"
+
+  container_scan:
+    needs: build_and_push
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: Log in to ghcr.io
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+      - name: Trivy scan (table in the log)
+        run: |
+          docker pull "$IMAGE:${GITHUB_SHA::7}"
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.58.1 \
+            image --no-progress --severity LOW,MEDIUM,HIGH,CRITICAL "$IMAGE:${GITHUB_SHA::7}"
+      - name: Trivy scan (JSON report)
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:/out" aquasec/trivy:0.58.1 \
+            image --no-progress --format json --output /out/trivy-report.json "$IMAGE:${GITHUB_SHA::7}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: trivy-report
+          path: trivy-report.json

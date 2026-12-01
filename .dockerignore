@@ -1,0 +1,10 @@
+.git
+.gitlab-ci.yml
+k8s/
+tests/
+__pycache__/
+*.pyc
+*.db
+.venv/
+venv/
+REPORT.md

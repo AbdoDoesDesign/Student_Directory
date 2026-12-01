@@ -1,0 +1,17 @@
+# hostPath is fine for a local Docker Desktop demo, NOT for production.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: student-directory-pv
+  labels:
+    app: student-directory
+spec:
+  capacity:
+    storage: 1Gi
+  accessModes:
+    - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: manual
+  hostPath:
+    path: /mnt/data/student-directory
+    type: DirectoryOrCreate

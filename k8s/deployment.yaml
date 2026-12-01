@@ -1,0 +1,89 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: student-directory
+  labels:
+    app: student-directory
+spec:
+  replicas: 1                 # SQLite on one RWO volume -> exactly one replica
+  strategy:
+    type: Recreate            # never run old and new Pod on the same SQLite file
+  selector:
+    matchLabels:
+      app: student-directory
+  template:
+    metadata:
+      labels:
+        app: student-directory
+    spec:
+      imagePullSecrets:
+        - name: gitlab-registry   # created with kubectl (see README), never committed
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        # hostPath volumes are created root-owned and ignore fsGroup, so this
+        # short-lived container only fixes ownership of /data. It keeps just CHOWN.
+        - name: fix-data-permissions
+          image: busybox:1.36
+          command: ["sh", "-c", "chown -R 10001:10001 /data"]
+          securityContext:
+            runAsNonRoot: false
+            runAsUser: 0
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+              add: ["CHOWN"]
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      containers:
+        - name: student-directory
+          # Replace with your project path: registry.gitlab.com/<group>/<project>:latest
+          image: registry.gitlab.com/YOUR_GROUP/student-directory:latest
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 5000
+          envFrom:
+            - configMapRef:
+                name: student-directory-config
+          env:
+            - name: APP_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: student-directory-secret
+                  key: APP_SECRET_KEY
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: tmp
+              mountPath: /tmp       # writable scratch space (gunicorn + Part H backup)
+          readinessProbe:
+            httpGet: { path: /healthz, port: 5000 }
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /healthz, port: 5000 }
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { cpu: 250m, memory: 256Mi }
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: student-directory-pvc
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi

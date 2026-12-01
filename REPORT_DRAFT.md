@@ -1,6 +1,6 @@
 # CS353 Lab 10 – Student Directory: Report (draft)
 
-**Student:** _name_ · **GitLab project:** _https://gitlab.com/<group>/student-directory_
+**Student:** _name_ · **GitHub repository:** https://github.com/AbdoDoesDesign/Student_Directory
 
 > Fill in the `[SCREENSHOT: …]` placeholders with your own screenshots, and replace the scan
 > numbers in Q9 with your real results. Export to PDF (max 5 pages).

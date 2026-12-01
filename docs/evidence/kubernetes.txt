@@ -1,0 +1,69 @@
+$ kubectl apply -f .
+configmap/student-directory-config created
+deployment.apps/student-directory created
+persistentvolume/student-directory-pv created
+persistentvolumeclaim/student-directory-pvc created
+serviceaccount/directory-viewer created
+role.rbac.authorization.k8s.io/student-directory-readonly created
+rolebinding.rbac.authorization.k8s.io/student-directory-readonly-binding created
+secret/student-directory-secret created
+service/student-directory created
+
+$ kubectl get deploy,svc,configmap,pv,pvc
+NAME                                READY   UP-TO-DATE   AVAILABLE   AGE
+deployment.apps/student-directory   0/1     1            0           3s
+
+NAME                        TYPE        CLUSTER-IP      EXTERNAL-IP   PORT(S)        AGE
+service/kubernetes          ClusterIP   10.43.0.1       <none>        443/TCP        3m31s
+service/student-directory   NodePort    10.43.147.109   <none>        80:30080/TCP   3s
+
+NAME                                 DATA   AGE
+configmap/kube-root-ca.crt           1      3m22s
+configmap/student-directory-config   2      3s
+
+NAME                                    CAPACITY   ACCESS MODES   RECLAIM POLICY   STATUS      CLAIM   STORAGECLASS   VOLUMEATTRIBUTESCLASS   REASON   AGE
+persistentvolume/student-directory-pv   1Gi        RWO            Retain           Available           manual         <unset>                          3s
+
+NAME                                          STATUS    VOLUME   CAPACITY   ACCESS MODES   STORAGECLASS   VOLUMEATTRIBUTESCLASS   AGE
+persistentvolumeclaim/student-directory-pvc   Pending                                      manual         <unset>                 3s
+
+$ kubectl get secret student-directory-secret
+NAME                       TYPE     DATA   AGE
+student-directory-secret   Opaque   1      3s
+
+$ kubectl get pod -l app=student-directory -o jsonpath='{.items[0].spec.containers[0].env}'
+[{"name":"APP_SECRET_KEY","valueFrom":{"secretKeyRef":{"key":"APP_SECRET_KEY","name":"student-directory-secret"}}}]
+$ SA=system:serviceaccount:default:directory-viewer; for c in "list pods" "get deployments" "get configmaps" "get secrets" "create pods" "delete deployments" "update configmaps"; do printf "%-20s %s\n" "$c" "$(kubectl auth can-i $c --as=$SA)"; done
+list pods            yes
+get deployments      yes
+get configmaps       yes
+get secrets          no
+create pods          no
+delete deployments   no
+update configmaps    no
+
+$ kubectl get svc,configmap --as=system:serviceaccount:default:directory-viewer
+NAME                        TYPE        CLUSTER-IP      EXTERNAL-IP   PORT(S)        AGE
+service/kubernetes          ClusterIP   10.43.0.1       <none>        443/TCP        3m32s
+service/student-directory   NodePort    10.43.147.109   <none>        80:30080/TCP   4s
+
+NAME                                 DATA   AGE
+configmap/kube-root-ca.crt           1      3m23s
+configmap/student-directory-config   2      4s
+
+$ kubectl get secrets --as=system:serviceaccount:default:directory-viewer
+Error from server (Forbidden): secrets is forbidden: User "system:serviceaccount:default:directory-viewer" cannot list resource "secrets" in API group "" in the namespace "default"
+
+$ kubectl delete deployment student-directory --as=system:serviceaccount:default:directory-viewer
+Error from server (Forbidden): deployments.apps "student-directory" is forbidden: User "system:serviceaccount:default:directory-viewer" cannot delete resource "deployments" in API group "apps" in the namespace "default"
+
+$ kubectl get deploy student-directory -o jsonpath='{.spec.template.spec.securityContext}{"\n"}{.spec.template.spec.containers[0].securityContext}'
+{"fsGroup":10001,"runAsGroup":10001,"runAsNonRoot":true,"runAsUser":10001,"seccompProfile":{"type":"RuntimeDefault"}}
+{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"readOnlyRootFilesystem":true}
+$ kubectl get pv,pvc
+NAME                                    CAPACITY   ACCESS MODES   RECLAIM POLICY   STATUS   CLAIM                           STORAGECLASS   VOLUMEATTRIBUTESCLASS   REASON   AGE
+persistentvolume/student-directory-pv   1Gi        RWO            Retain           Bound    default/student-directory-pvc   manual         <unset>                          19s
+
+NAME                                          STATUS   VOLUME                 CAPACITY   ACCESS MODES   STORAGECLASS   VOLUMEATTRIBUTESCLASS   AGE
+persistentvolumeclaim/student-directory-pvc   Bound    student-directory-pv   1Gi        RWO            manual         <unset>                 19s
+

@@ -1,0 +1,2 @@
+student-directory:local (debian 13.8)
+Total: 217 (LOW: 84, MEDIUM: 80, HIGH: 53, CRITICAL: 0)

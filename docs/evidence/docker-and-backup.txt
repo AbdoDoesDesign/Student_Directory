@@ -1,0 +1,54 @@
+$ docker run -d --name sd -p 8080:5000 -e APP_TITLE='CS353 Student Directory' -e APP_SECRET_KEY=dummy-classroom-value --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges -v sd-data:/data ghcr.io/abdodoesdesign/student_directory:latest
+4b3ba74bae42a26b081d295cd7d00c53a3016b8fa55872157d6d75c3dd5a8df3
+
+$ docker exec sd id
+uid=10001(app) gid=10001(app) groups=10001(app)
+
+$ docker exec sd touch /app/test
+touch: cannot touch '/app/test': Read-only file system
+
+$ curl -s -o /dev/null -w 'POST /add -> HTTP %{http_code}\n' -d 'name=Ada Lovelace&email=ada@example.com' http://localhost:8080/add
+POST /add -> HTTP 302
+
+$ curl -s -o /dev/null -w 'POST /add -> HTTP %{http_code}\n' -d 'name=Alan Turing&email=alan@example.com' http://localhost:8080/add
+POST /add -> HTTP 302
+
+$ docker exec sd hostname
+4b3ba74bae42
+
+$ docker rm -f sd
+sd
+
+$ docker run -d --name sd -p 8080:5000 -e APP_TITLE='CS353 Student Directory' -e APP_SECRET_KEY=dummy-classroom-value --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges -v sd-data:/data ghcr.io/abdodoesdesign/student_directory:latest
+9004054d8294e408462033196b238a5502241105ccdbfb8f685fb7f9b8aeeb2b
+
+$ docker exec sd hostname
+9004054d8294
+
+$ curl -s http://localhost:8080/ | grep -oE 'Students \([0-9]+\)|Ada Lovelace|Alan Turing'
+Students (2)
+Ada Lovelace
+Alan Turing
+
+$ curl -s http://localhost:8080/ | grep -oE 'Students \([0-9]+\)|Ada Lovelace|Alan Turing'
+Students (2)
+Ada Lovelace
+Alan Turing
+
+$ docker exec sd python -c "import sqlite3; src=sqlite3.connect('/data/students.db'); dst=sqlite3.connect('/tmp/students-backup.db'); src.backup(dst); dst.close(); src.close()"
+
+$ docker exec sd cat /tmp/students-backup.db > ./students-backup.db && ls -l students-backup.db
+-rw-r--r-- 1 root root 12288 Dec  1 08:53 students-backup.db
+
+$ docker exec sd rm /data/students.db
+
+$ curl -s http://localhost:8080/ | grep -oE 'Students \([0-9]+\)'
+Students (0)
+
+$ docker exec -i sd sh -c 'cat > /data/students.db' < students-backup.db
+
+$ curl -s http://localhost:8080/ | grep -oE 'Students \([0-9]+\)|Ada Lovelace|Alan Turing'
+Students (2)
+Ada Lovelace
+Alan Turing
+

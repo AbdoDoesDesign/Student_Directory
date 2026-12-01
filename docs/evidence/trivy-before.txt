@@ -1,0 +1,4 @@
+student-directory:local (debian 13.8)
+Total: 218 (LOW: 84, MEDIUM: 80, HIGH: 54, CRITICAL: 0)
+Python (python-pkg)
+Total: 4 (LOW: 2, MEDIUM: 1, HIGH: 1, CRITICAL: 0)

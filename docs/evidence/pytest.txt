@@ -1,0 +1,5 @@
+tests/test_app.py::test_index_shows_title_from_env PASSED                [ 25%]
+tests/test_app.py::test_add_student_is_listed PASSED                     [ 50%]
+tests/test_app.py::test_invalid_email_rejected PASSED                    [ 75%]
+tests/test_app.py::test_healthz PASSED                                   [100%]
+============================== 4 passed in 0.13s ===============================

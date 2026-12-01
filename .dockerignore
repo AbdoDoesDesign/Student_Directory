@@ -7,4 +7,6 @@ __pycache__/
 *.db
 .venv/
 venv/
-REPORT.md
+REPORT*.md
+docs/
+.github/

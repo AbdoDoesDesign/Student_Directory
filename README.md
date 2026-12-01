@@ -1,144 +1,209 @@
 # Student Directory – CS353 Lab 10 Mini-Project
 
-A small Flask + SQLite app, packaged with Docker, built by GitLab CI/CD, and deployed on
-Docker Desktop Kubernetes with a ConfigMap, a Secret, a PV/PVC and security hardening.
+A small Flask + SQLite web app, packaged with Docker, built and scanned by a CI/CD pipeline,
+and deployed on Kubernetes with a ConfigMap, a Secret, a PV/PVC, RBAC and a hardened
+security context.
+
+* **Repository:** https://github.com/AbdoDoesDesign/Student_Directory
+* **Container image:** `ghcr.io/abdodoesdesign/student_directory:latest` (public)
+* **Report:** [REPORT.md](REPORT.md) · **Evidence:** [docs/evidence](docs/evidence) · **Screenshots:** [docs/screenshots](docs/screenshots)
 
 ```
-student-directory/
-├── app.py                 Flask app (APP_TITLE, DB_PATH, APP_SECRET_KEY from env)
-├── requirements.txt       runtime deps   (requirements-dev.txt adds pytest)
-├── tests/test_app.py      pytest tests used by the CI "test" job
-├── Dockerfile             python:3.12-slim, non-root UID 10001, gunicorn
-├── .gitlab-ci.yml         test -> build_and_push -> container_scan (Trivy)
-└── k8s/                   configmap, secret, pv, pvc, deployment, service, rbac
+.
+├── app.py                     Flask app: APP_TITLE, DB_PATH and APP_SECRET_KEY come from env
+├── requirements.txt           Flask 3.1.3, gunicorn 23.0.0 (requirements-dev.txt adds pytest)
+├── tests/test_app.py          4 pytest tests run by CI
+├── Dockerfile                 python:3.12-slim, security updates, non-root UID 10001, no pip at runtime
+├── .github/workflows/ci.yml   GitHub Actions: test -> build_and_push (ghcr.io) -> container_scan (Trivy)
+├── .gitlab-ci.yml             The same pipeline for GitLab (registry.gitlab.com), used if mirrored to GitLab
+└── k8s/                       configmap, secret, pv, pvc, deployment, service, rbac
 ```
 
-> Commands below are for **PowerShell** on Windows with Docker Desktop (Kubernetes enabled).
+All commands below are for a Linux shell (Ubuntu/Debian), run from the repository root.
 
-## Part A – Run locally
+## 1. Get the code
 
-```powershell
-python -m venv .venv; .\.venv\Scripts\Activate.ps1
+```bash
+git clone https://github.com/AbdoDoesDesign/Student_Directory.git
+```
+
+```bash
+cd Student_Directory
+```
+
+## 2. Part A – Run and test locally
+
+```bash
+python3 -m venv .venv && source .venv/bin/activate
+```
+
+```bash
 pip install -r requirements-dev.txt
+```
+
+```bash
 pytest -v
-$env:APP_TITLE = "My Student Directory"; python app.py   # http://localhost:5000
 ```
 
-## Part B – Docker
+```bash
+APP_TITLE="My Student Directory" python app.py
+```
 
-```powershell
+Open http://localhost:5000. Without `DB_PATH` the database is `students.db` next to `app.py`.
+
+## 3. Part B – Docker
+
+```bash
 docker build -t student-directory:local .
+```
+
+```bash
 docker volume create sd-data
+```
+
+```bash
 docker run -d --name sd -p 8080:5000 -e APP_TITLE="Docker Student Directory" -v sd-data:/data student-directory:local
-# open http://localhost:8080, add a student
-docker rm -f sd     # without the volume, data in the writable layer would be lost here
 ```
 
-## Part C – GitLab CI/CD
+Open http://localhost:8080. Remove the container with `docker rm -f sd`. The data stays in the
+`sd-data` volume, not in the container's writable layer.
 
-```powershell
-git init; git add .; git commit -m "Student Directory mini-project"
-git branch -M main
-git remote add origin https://gitlab.com/<group>/student-directory.git
-git push -u origin main
-```
+## 4. Part C – CI/CD pipeline
 
-The pipeline (`.gitlab-ci.yml`) runs:
+Every push to `main` runs `.github/workflows/ci.yml` (see the **Actions** tab):
 
-| Stage | Job | What it does |
-|---|---|---|
-| test  | `test`            | `pip install` + `pytest` |
-| build | `build_and_push`  | Docker-in-Docker build, push `:<sha>` and `:latest` to the project registry |
-| scan  | `container_scan`  | Trivy scan of the pushed image, JSON report saved as an artifact |
-
-Registry login uses GitLab's **predefined** variables (`CI_REGISTRY_USER`, `CI_REGISTRY_PASSWORD`),
-so no credential is in the repo. If your Runner has no privileged Docker-in-Docker support, use the
-alternative your teacher gives you and note it in the report.
-
-**F1 – CI/CD variables:** any extra credential (for example a deploy token) goes in
-*Settings → CI/CD → Variables* with **Masked** and **Protected** enabled, and is used in the
-pipeline as `$NAME`.
-
-## Part D/E – Kubernetes
-
-1. Create a GitLab **Deploy token** (*Settings → Repository → Deploy tokens*, scope `read_registry`).
-2. Create the pull secret from the CLI (it is never committed):
-
-```powershell
-kubectl create secret docker-registry gitlab-registry `
-  --docker-server=registry.gitlab.com `
-  --docker-username=<deploy-token-username> `
-  --docker-password=<deploy-token-value>
-```
-
-3. Put your image path in `k8s/deployment.yaml` (`image: registry.gitlab.com/<group>/student-directory:latest`), then:
-
-```powershell
-kubectl apply -f k8s/
-kubectl get deploy,pods,svc,configmap,pv,pvc
-kubectl get secret student-directory-secret        # metadata only, never -o yaml in screenshots
-kubectl describe pod -l app=student-directory      # shows env from ConfigMap/Secret by reference only
-```
-
-Open **http://localhost:30080** (NodePort), or use
-`kubectl port-forward svc/student-directory 8080:80` and open http://localhost:8080.
-
-**Check that data survives Pod recreation:**
-
-```powershell
-# add a student in the browser, then:
-kubectl delete pod -l app=student-directory
-kubectl get pods -w        # wait for the new Pod to be Running, then refresh: the student is still there
-```
-
-The footer of the page shows the Pod name, so screenshots before/after prove it is a new Pod.
-
-## Part F – Security
-
-| Task | Where |
+| Job | What it does |
 |---|---|
-| F1 CI/CD variables | Predefined registry variables plus masked/protected custom variables (see Part C) |
-| F2 Image scan | `container_scan` job log + `trivy-report.json` artifact |
-| F3 RBAC | `k8s/rbac.yaml`: ServiceAccount `directory-viewer`, read-only Role, no Secrets |
-| F4 Security context | `k8s/deployment.yaml`: UID 10001, `runAsNonRoot`, `readOnlyRootFilesystem`, `drop: ALL`, no privilege escalation, seccomp `RuntimeDefault` |
-| F5 Secret | `k8s/secret.yaml` holds a **dummy** value only |
+| `test` | Installs the dependencies and runs `pytest` |
+| `build_and_push` | Builds the image and pushes `:latest` and `:<short-sha>` to `ghcr.io/abdodoesdesign/student_directory` |
+| `container_scan` | Runs Trivy on the pushed image, prints a severity table and uploads `trivy-report.json` as an artifact |
 
-**RBAC test:**
+**F1 – credentials:** the registry login uses the automatic `GITHUB_TOKEN` secret, so no password is
+stored in the repository. Any extra credential goes in *Settings → Secrets and variables → Actions*,
+and GitHub masks secret values in job logs. On GitLab, `.gitlab-ci.yml` uses the predefined
+`CI_REGISTRY_USER` and `CI_REGISTRY_PASSWORD` variables, and extra credentials go in
+*Settings → CI/CD → Variables* with **Masked** and **Protected** enabled.
 
-```powershell
-$SA = "system:serviceaccount:default:directory-viewer"
-kubectl auth can-i list pods        --as=$SA   # yes
-kubectl auth can-i get deployments  --as=$SA   # yes
-kubectl auth can-i get secrets      --as=$SA   # no
-kubectl auth can-i create pods      --as=$SA   # no
-kubectl auth can-i delete deployments --as=$SA # no
-kubectl get pods --as=$SA                      # works
-kubectl delete pod -l app=student-directory --as=$SA   # Error: Forbidden
+## 5. Parts D and E – Kubernetes
+
+The image is public, so no pull credentials are needed. The Deployment still references an
+`imagePullSecret` named `registry-credentials` for when the package is private. To create it, use a
+GitHub token with the `read:packages` scope. `read -rs` keeps the token out of your shell history:
+
+```bash
+read -rsp "GitHub token (read:packages): " GHCR_TOKEN && echo
 ```
 
-**Security context check:**
-
-```powershell
-$POD = kubectl get pods -l app=student-directory -o jsonpath="{.items[0].metadata.name}"
-kubectl exec $POD -- id                       # uid=10001(app)
-kubectl exec $POD -- touch /app/test          # Read-only file system
+```bash
+kubectl create secret docker-registry registry-credentials --docker-server=ghcr.io --docker-username=AbdoDoesDesign --docker-password="$GHCR_TOKEN"
 ```
 
-**Local scan (optional):** `docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.58.1 image student-directory:local`
+Deploy and check:
 
-## Part H – Backup and restore
+```bash
+kubectl apply -f k8s/
+```
 
-Use the commands from the lab sheet as they are: the label is `app=student-directory`, the DB is
-`/data/students.db`, and `/tmp` is a writable `emptyDir`, so the backup to `/tmp` works even with a
-read-only root filesystem.
+```bash
+kubectl rollout status deployment/student-directory
+```
 
-## Design notes / problems solved
+```bash
+kubectl get deploy,pods,svc,configmap,pv,pvc
+```
 
-* **One replica + `strategy: Recreate`**: SQLite on a ReadWriteOnce volume must never be opened by two
+```bash
+kubectl get secret student-directory-secret
+```
+
+Open http://localhost:30080 (NodePort), or forward a port and open http://localhost:8080:
+
+```bash
+kubectl port-forward svc/student-directory 8080:80
+```
+
+**Persistence test:** add a student, then delete the Pod and wait for its replacement. The student is
+still listed, and the page footer shows the new Pod name.
+
+```bash
+kubectl delete pod -l app=student-directory
+```
+
+```bash
+kubectl get pods -w
+```
+
+## 6. Part F – Security
+
+| Task | Implementation |
+|---|---|
+| F1 Pipeline credentials | `GITHUB_TOKEN` / GitLab predefined variables; nothing secret in Git |
+| F2 Image scanning | Trivy in the `container_scan` job; findings fixed in the `Dockerfile` (see the report) |
+| F3 RBAC | `k8s/rbac.yaml`: ServiceAccount `directory-viewer` with a read-only Role and no access to Secrets |
+| F4 Security context | UID/GID 10001, `runAsNonRoot`, `readOnlyRootFilesystem`, `capabilities.drop: [ALL]`, `allowPrivilegeEscalation: false`, seccomp `RuntimeDefault` |
+| F5 Secrets | `k8s/secret.yaml` holds a dummy classroom value only |
+
+RBAC test:
+
+```bash
+SA=system:serviceaccount:default:directory-viewer
+```
+
+```bash
+for c in "list pods" "get deployments" "get secrets" "create pods" "delete deployments"; do echo "$c: $(kubectl auth can-i $c --as=$SA)"; done
+```
+
+```bash
+kubectl delete deployment student-directory --as=$SA
+```
+
+Security context test:
+
+```bash
+POD=$(kubectl get pods -l app=student-directory -o jsonpath="{.items[0].metadata.name}")
+```
+
+```bash
+kubectl exec $POD -- id
+```
+
+```bash
+kubectl exec $POD -- touch /app/test
+```
+
+## 7. Part H – Backup and restore
+
+```bash
+POD=$(kubectl get pods -l app=student-directory -o jsonpath="{.items[0].metadata.name}")
+```
+
+```bash
+kubectl exec $POD -- python -c "import sqlite3; src=sqlite3.connect('/data/students.db'); dst=sqlite3.connect('/tmp/students-backup.db'); src.backup(dst); dst.close(); src.close()"
+```
+
+```bash
+kubectl cp "$POD:/tmp/students-backup.db" ./students-backup.db
+```
+
+```bash
+kubectl exec $POD -- rm /data/students.db
+```
+
+```bash
+kubectl cp ./students-backup.db "$POD:/data/students.db"
+```
+
+`/tmp` is a writable `emptyDir`, so the backup works even with a read-only root filesystem.
+`*.db` files are ignored by Git, so the backup is never committed.
+
+## 8. Design notes
+
+* **One replica + `strategy: Recreate`:** SQLite on a ReadWriteOnce volume must never be opened by two
   Pods at once, including during a rolling update.
-* **hostPath is root-owned and ignores `fsGroup`**: a tiny `initContainer` (busybox, only the `CHOWN`
-  capability) gives `/data` to UID 10001 so the main container can stay non-root.
-* **Read-only root filesystem**: gunicorn needs a writable temp dir, so `/tmp` is an `emptyDir` and
+* **hostPath is root-owned and ignores `fsGroup`:** a short-lived `initContainer` (busybox, only the
+  `CHOWN` capability) gives `/data` to UID 10001, so the app container stays non-root.
+* **Read-only root filesystem:** `/tmp` is an `emptyDir` for gunicorn and the backup, and
   `PYTHONDONTWRITEBYTECODE=1` stops Python from writing `.pyc` files.
-* **DB file deleted (Part H3)**: the app runs `CREATE TABLE IF NOT EXISTS` on every connection, so it
-  shows an empty list instead of crashing, and the restored file is picked up on the next request.
+* **Deleted database file (Part H):** the app runs `CREATE TABLE IF NOT EXISTS` on each connection, so
+  it shows an empty list instead of crashing, and picks up the restored file on the next request.
+* **hostPath storage** is for a local teaching cluster only, and persistent storage is not a backup.
